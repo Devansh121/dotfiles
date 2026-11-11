@@ -9,6 +9,8 @@ VTE has no shader hook, so the effects are painted with Cairo on top of each
 terminal after VTE draws it. Enable with `enabled_plugins = CursorFX` under
 [global_config].
 """
+import ctypes
+import functools
 import math
 import os
 
@@ -59,6 +61,69 @@ def center(rect):
     return x + w / 2, y + h / 2
 
 
+@functools.lru_cache(maxsize=4)
+def color_masks(rgb):
+    """bytes.translate tables, one per channel: 1 where a byte is within 40 of it."""
+    return tuple(bytes(abs(v - c) < 40 for v in range(256)) for c in rgb)
+
+
+class _VteCharAttributes(ctypes.Structure):
+    # As in vteterminal.h. The three bitfields share one guint, so this is 32
+    # bytes; the GI typelib says 40 because it can't express bitfields.
+    _fields_ = [('row', ctypes.c_long), ('column', ctypes.c_long),
+                ('fore', ctypes.c_uint16 * 3), ('back', ctypes.c_uint16 * 3),
+                ('underline', ctypes.c_uint, 1), ('strikethrough', ctypes.c_uint, 1),
+                ('columns', ctypes.c_uint, 4)]
+
+
+class _GArray(ctypes.Structure):
+    _fields_ = [('data', ctypes.c_void_p), ('len', ctypes.c_uint)]
+
+
+def _load_top_row():
+    """vte_terminal_get_text() called straight through ctypes.
+
+    PyGObject's binding turns every visible cell's attributes into a Python
+    object: ~2.2 ms on a full 190x50 screen, against ~0.12 ms when only the
+    first one is read from C. Returns (vte_pointer, top_row), or None if the
+    libraries won't load, in which case the PyGObject call is used.
+    """
+    try:
+        vte_lib = ctypes.CDLL('libvte-2.91.so.0')
+        glib = ctypes.CDLL('libglib-2.0.so.0')
+        get_text = vte_lib.vte_terminal_get_text
+        get_text.restype = ctypes.c_void_p
+        get_text.argtypes = [ctypes.c_void_p] * 4
+        g_array_new = glib.g_array_new
+        g_array_new.restype = ctypes.POINTER(_GArray)
+        g_array_new.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+        g_array_set_size = glib.g_array_set_size
+        g_array_set_size.argtypes = [ctypes.POINTER(_GArray), ctypes.c_uint]
+        g_free = glib.g_free
+        g_free.argtypes = [ctypes.c_void_p]
+        # A private prototype, so ctypes.pythonapi's shared one is left alone.
+        capsule_pointer = ctypes.PYFUNCTYPE(ctypes.c_void_p, ctypes.py_object, ctypes.c_char_p)(
+            ('PyCapsule_GetPointer', ctypes.pythonapi))
+    except (OSError, AttributeError):
+        return None
+    attrs = g_array_new(0, 0, ctypes.sizeof(_VteCharAttributes))  # reused, single-threaded
+
+    def vte_pointer(vte):
+        return capsule_pointer(vte.__gpointer__, None)
+
+    def top_row(pointer):
+        g_array_set_size(attrs, 0)
+        g_free(get_text(pointer, None, None, attrs))
+        if not attrs.contents.len:
+            return None
+        return _VteCharAttributes.from_address(attrs.contents.data).row
+
+    return vte_pointer, top_row
+
+
+_FAST_TOP = _load_top_row()
+
+
 class CursorFX(plugin.Plugin):
     capabilities = ['cursor_fx']
 
@@ -97,6 +162,7 @@ class CursorEffects:
     def __init__(self, terminal):
         self.terminal = terminal
         self.vte = terminal.vte
+        self.vte_pointer = _FAST_TOP[0](self.vte) if _FAST_TOP else None
         self.top = 0
         self.top_key = None
         self.rect = self.cursor_rect()
@@ -106,18 +172,29 @@ class CursorEffects:
         self.visible = False
         self.probing = False
         self.tick = None
-        self.handlers = [
-            self.vte.connect('cursor-moved', self.on_cursor_moved),
-            self.vte.connect_after('draw', self.on_draw),
-        ]
+        # Only hooked into VTE's draw while an animation runs, so idle frames
+        # never call into Python.
+        self.draw_handler = None
+        self.handlers = [self.vte.connect('cursor-moved', self.on_cursor_moved)]
 
     def detach(self):
         for handler in self.handlers:
             self.vte.disconnect(handler)
         if self.tick is not None:
-            self.vte.remove_tick_callback(self.tick)
+            self.stop_animation()
             self.invalidate()
         del self.terminal.cursor_fx
+
+    def start_animation(self):
+        self.tick = self.vte.add_tick_callback(self.on_tick)
+        self.draw_handler = self.vte.connect_after('draw', self.on_draw)
+
+    def stop_animation(self):
+        if self.tick is not None:
+            self.vte.remove_tick_callback(self.tick)
+        self.tick = None
+        self.vte.disconnect(self.draw_handler)
+        self.draw_handler = None
 
     def cursor_rect(self):
         vte = self.vte
@@ -137,10 +214,14 @@ class CursorEffects:
         # The cursor row is absolute, but the vadjustment counts from the
         # oldest line still in the scrollback, so the two drift apart once
         # `clear` drops the scrollback or it fills up. get_text() tags every
-        # visible cell with its absolute row (~0.1-2 ms, by screen content).
-        _text, attrs = self.vte.get_text(None, None)
-        if attrs:
-            return attrs[0].row
+        # visible cell with its absolute row; only the first one is needed.
+        if self.vte_pointer is not None:
+            row = _FAST_TOP[1](self.vte_pointer)
+        else:
+            _text, attrs = self.vte.get_text(None, None)
+            row = attrs[0].row if attrs else None
+        if row is not None:
+            return row
         return self.vte.get_vadjustment().get_value()
 
     def on_screen(self, rect):
@@ -176,14 +257,17 @@ class CursorEffects:
             self.color = self.cursor_color()
             self.visible = self.cursor_painted()
             if self.visible and self.tick is None:
-                self.tick = vte.add_tick_callback(self.on_tick)
+                self.start_animation()
 
     def on_tick(self, vte, frame_clock):
         self.invalidate()
         duration = max(WARP_DURATION, RIPPLE_DURATION if RIPPLE else 0)
         if self.visible and self.is_jump() and self.elapsed() < duration:
             return True
-        self.tick = None  # this last redraw paints the frame without effects
+        # This last redraw paints the frame without effects. Returning False
+        # removes the tick callback, so only the draw hook is left to drop.
+        self.tick = None
+        self.stop_animation()
         return False
 
     def invalidate(self):
@@ -233,18 +317,16 @@ class CursorEffects:
         finally:
             self.probing = False
         surface.flush()
-        data, stride = bytes(surface.get_data()), surface.get_stride()
-        r, g, b = (int(c * 255) for c in self.color)
-        hits = 0
-        for py in range(surface.get_height()):
-            row = py * stride
-            for px in range(surface.get_width()):
-                i = row + px * 4  # BGRx
-                if abs(data[i + 2] - r) < 40 and abs(data[i + 1] - g) < 40 and abs(data[i] - b) < 40:
-                    hits += 1
-                    if hits >= 3:
-                        return True
-        return False
+        # Pixels are BGRx with no row padding (RGB24 stride is always 4 *
+        # width). Map each channel to a 0/1 byte per pixel, AND the three
+        # masks as big ints, and count the cursor-colored pixels left. This
+        # runs in C: ~2 us against ~40 us for a per-pixel Python loop.
+        data = bytes(surface.get_data())
+        mr, mg, mb = color_masks(tuple(int(c * 255) for c in self.color))
+        hits = (int.from_bytes(data[2::4].translate(mr), 'little')
+                & int.from_bytes(data[1::4].translate(mg), 'little')
+                & int.from_bytes(data[0::4].translate(mb), 'little'))
+        return hits.bit_count() >= 3
 
     def draw_warp(self, cr, t):
         def corners(rect):
