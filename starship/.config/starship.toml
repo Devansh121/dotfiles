@@ -1,8 +1,8 @@
-# starship — Tokyo Night prompt
+# starship — minimal Tokyo Night prompt
 
 add_newline = true
 format = """
-$directory$git_branch$git_status$rust$nodejs$python$golang$cmd_duration
+$directory$git_branch$git_status$cmd_duration
 $character"""
 
 [character]
@@ -17,7 +17,7 @@ truncate_to_repo = true
 format = "[$path]($style)[$read_only]($read_only_style) "
 
 [git_branch]
-symbol = " "
+symbol = " "
 style = "#bb9af7"
 format = "[$symbol$branch]($style) "
 
@@ -29,19 +29,3 @@ format = '([\[$all_status$ahead_behind\]]($style) )'
 min_time = 2000
 style = "#565f89"
 format = "[$duration]($style) "
-
-[rust]
-symbol = " "
-style = "#f7768e"
-
-[nodejs]
-symbol = " "
-style = "#9ece6a"
-
-[python]
-symbol = " "
-style = "#e0af68"
-
-[golang]
-symbol = " "
-style = "#7dcfff"
