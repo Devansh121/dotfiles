@@ -171,10 +171,6 @@ shivang() { _claude_shared_profile shivang "$@"; }
 export BUN_INSTALL="$HOME/.bun"
 export PATH="$BUN_INSTALL/bin:$PATH"
 
-# bun
-export BUN_INSTALL="$HOME/.bun"
-export PATH="$BUN_INSTALL/bin:$PATH"
-
 
 dev() {
     cd /home/devansh/Desktop/code/cc-dev && ./cli
@@ -203,4 +199,74 @@ PROMPT_COMMAND='history -a'
 export PATH="$HOME/.grok/bin:$PATH"
 [[ -r "$HOME/.grok/completions/bash/grok.bash" ]] && source "$HOME/.grok/completions/bash/grok.bash"
 # <<< grok installer <<<
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+
+# ---------------------------------------------------------------------------
+# Modern terminal UX (applies across Ghostty, Terminator, Kitty, tmux, Herdr)
+# ---------------------------------------------------------------------------
+export EDITOR="${EDITOR:-nvim}"
+
+# Ubuntu packages fd-find as fdfind and bat as batcat
+! command -v fd  >/dev/null 2>&1 && command -v fdfind >/dev/null 2>&1 && alias fd='fdfind'
+! command -v bat >/dev/null 2>&1 && command -v batcat >/dev/null 2>&1 && alias bat='batcat'
+
+# eza: modern ls with icons, directories first, and git status
+if command -v eza >/dev/null 2>&1; then
+    alias ls='eza --group-directories-first --icons=auto'
+    alias ll='eza -lh --group-directories-first --icons=auto --git'
+    alias la='eza -lha --group-directories-first --icons=auto --git'
+    alias lt='eza --tree --level=2 --long --icons=auto --git'
+fi
+
+# fzf: fuzzy Ctrl+R (history), Ctrl+T (files), Alt+C (cd), and **<Tab> completion
+if command -v fzf >/dev/null 2>&1; then
+    _fd_bin=$(type -P fd || type -P fdfind || true)
+    _bat_bin=$(type -P bat || type -P batcat || true)
+
+    export FZF_DEFAULT_OPTS='--height 45% --layout=reverse --border'
+    if [ -n "$_fd_bin" ]; then
+        export FZF_DEFAULT_COMMAND="$_fd_bin --type f --hidden --follow --exclude .git"
+        export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
+        export FZF_ALT_C_COMMAND="$_fd_bin --type d --hidden --follow --exclude .git"
+    fi
+    if [ -n "$_bat_bin" ]; then
+        export FZF_CTRL_T_OPTS="--preview '$_bat_bin --style=numbers --color=always --line-range :200 {} 2>/dev/null || head -n 200 {}' --preview-window=right:55%:wrap"
+    fi
+    if command -v eza >/dev/null 2>&1; then
+        export FZF_ALT_C_OPTS="--preview 'eza --tree --level=2 --color=always --icons=auto {} 2>/dev/null || ls -la {}'"
+    fi
+    export FZF_CTRL_R_OPTS="--preview 'echo {}' --preview-window=down:3:wrap"
+
+    [ -r /usr/share/doc/fzf/examples/key-bindings.bash ] && source /usr/share/doc/fzf/examples/key-bindings.bash
+    [ -r /usr/share/bash-completion/completions/fzf ] && source /usr/share/bash-completion/completions/fzf
+
+    # ff: fuzzy-find a file with syntax preview and open in nvim
+    ff() {
+        local bat_bin file
+        bat_bin=$(type -P bat || type -P batcat || true)
+        file=$(eval "${FZF_DEFAULT_COMMAND:-find . -type f}" | fzf --preview "${bat_bin:+${bat_bin} --style=numbers --color=always --line-range :200 {} 2>/dev/null || }head -n 200 {}" --preview-window=right:60%:wrap)
+        [ -n "$file" ] && "${EDITOR:-nvim}" "$file"
+    }
+
+    # rgf [query]: fuzzy search inside files with ripgrep and jump to exact line in nvim
+    rgf() {
+        command -v rg >/dev/null 2>&1 || { echo "rgf requires ripgrep (rg)" >&2; return 1; }
+        local bat_bin hit file line
+        bat_bin=$(type -P bat || type -P batcat || true)
+        hit=$(rg --column --line-number --no-heading --color=always --smart-case "${*:-.}" \
+            | fzf --ansi --delimiter : \
+                  --preview "${bat_bin:+${bat_bin} --style=numbers --color=always --highlight-line {2} {1} 2>/dev/null || }sed -n '{2}p' {1}" \
+                  --preview-window 'right:60%:wrap:+{2}-10')
+        [ -n "$hit" ] || return 0
+        file=$(printf '%s' "$hit" | cut -d: -f1)
+        line=$(printf '%s' "$hit" | cut -d: -f2)
+        "${EDITOR:-nvim}" "+$line" "$file"
+    }
+
+    unset _fd_bin _bat_bin
+fi
+
+# zoxide: smart directory jumping (`z <part>`, `zi` fuzzy jump) — must load after PROMPT_COMMAND
+command -v zoxide >/dev/null 2>&1 && eval "$(zoxide init bash)"
+
+# starship: Tokyo Night prompt (~/.config/starship.toml) — must load last
+[ "${TERM:-}" != "dumb" ] && command -v starship >/dev/null 2>&1 && eval "$(starship init bash)"
