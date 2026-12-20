@@ -25,9 +25,11 @@ Fresh machine (Ubuntu 22.04+): installs the tools, then links the configs.
 ```sh
 git clone https://github.com/Devansh121/dotfiles ~/dotfiles
 cd ~/dotfiles
-./bootstrap.sh            # tools + configs + herdr Claude hook
+./bootstrap.sh            # tools + configs + Hex STT + herdr Claude hook
 ./bootstrap.sh --no-rice  # skip i3 / polybar / rofi / picom / dunst
+./bootstrap.sh --no-hex   # skip Hex speech-to-text install/setup
 ./bootstrap.sh --dry-run  # show what it would do
+./hex-setup.sh            # install/update Hex settings, model, labs, and vocabulary only
 ```
 
 Configs only (tools already installed):
@@ -42,7 +44,8 @@ Configs only (tools already installed):
 ## What bootstrap installs
 Skips anything already installed.
 
-- apt: git, curl, unzip, tmux, terminator, fzf, ripgrep, htop, btop (+ i3, polybar, rofi, picom, dunst unless `--no-rice`)
+- apt: git, curl, unzip, jq, tmux, terminator, fzf, ripgrep, htop, btop, xdotool, xclip (+ i3, polybar, rofi, picom, dunst unless `--no-rice`)
+- Hex local speech-to-text (`qwen3_asr_1_7b`, `Ctrl+Space` toggle, labs, and custom vocabulary) via `./hex-setup.sh` (see [`MACHINE.md`](./MACHINE.md))
 - nvim (latest release tarball, apt's is too old), lazygit, starship, herdr → `~/.local/bin`
 - ghostty (snap), tpm, Hack + JetBrainsMono Nerd Fonts (Hack for ghostty/terminator, JetBrainsMono for the i3 rice)
 - `herdr integration install claude` for each Claude profile dir (`~/.claude`, `~/.claude-*` with a `settings.json`)

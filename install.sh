@@ -15,5 +15,6 @@ for pkg in "${pkgs[@]}"; do
     if [ -L "$dst" ]; then rm "$dst"
     elif [ -e "$dst" ]; then mv "$dst" "$dst.bak.$ts"; echo "backed up $dst"; fi
     ln -s "$PWD/$src" "$dst"; echo "linked  $dst"
-  done < <(find "$pkg" -type f -print0)
+  done < <(find "$pkg" -type d -name '__pycache__' -prune -o -type f \
+    ! -name '*.bak' ! -name '*.bak.*' ! -name '*~' ! -name '*.pyc' ! -name 'LICENSE' -print0)
 done

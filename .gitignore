@@ -2,3 +2,5 @@
 *.bak.*
 *~
 active.conf
+__pycache__/
+*.pyc

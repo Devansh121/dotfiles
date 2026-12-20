@@ -2,15 +2,17 @@
 # Fresh-machine setup (Ubuntu 22.04+): install tools, then link configs via install.sh.
 #   ./bootstrap.sh            -> everything
 #   ./bootstrap.sh --no-rice  -> skip the i3 rice (i3, polybar, rofi, picom, dunst)
+#   ./bootstrap.sh --no-hex   -> skip Hex speech-to-text install/configuration
 #   ./bootstrap.sh --dry-run  -> print what would be installed, change nothing
 # Idempotent: anything already on PATH is skipped.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
-rice=1 dry=0
+rice=1 hex=1 dry=0
 for a in "$@"; do
   case $a in
     --no-rice) rice=0 ;;
+    --no-hex)  hex=0 ;;
     --dry-run) dry=1 ;;
     *) echo "unknown option: $a" >&2; exit 1 ;;
   esac
@@ -24,7 +26,7 @@ run() { if [ $dry -eq 1 ]; then echo "would: $*"; else echo "+ $*"; "$@"; fi; }
 gh_asset() { curl -fsSL "https://api.github.com/repos/$1/releases/latest" | grep -o '"browser_download_url": *"[^"]*"' | cut -d'"' -f4 | grep -E "$2" | head -1; }
 
 # apt packages, only the missing ones
-pkgs=(git curl unzip tmux terminator fzf ripgrep htop btop)
+pkgs=(git curl unzip jq tmux terminator fzf ripgrep htop btop xdotool xclip)
 [ $rice -eq 1 ] && pkgs+=(i3 polybar rofi picom dunst)
 missing=()
 for p in "${pkgs[@]}"; do dpkg -s "$p" >/dev/null 2>&1 || missing+=("$p"); done
@@ -65,6 +67,11 @@ done
 
 # configs
 if [ $dry -eq 1 ]; then echo "would: ./install.sh"; else ./install.sh; fi
+
+# Hex local speech-to-text (idempotent; not stowed because Hex refuses symlinks on ~/.local/share/hex)
+if [ $hex -eq 1 ]; then
+  if [ $dry -eq 1 ]; then ./hex-setup.sh --dry-run; else ./hex-setup.sh; fi
+fi
 
 # herdr <-> Claude Code hook, for every Claude profile (~/.claude, ~/.claude-* with a settings.json)
 if have claude || [ -x "$bin/claude" ]; then
