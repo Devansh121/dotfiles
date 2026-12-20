@@ -19,5 +19,9 @@ return {
     end)
     -- Search Neovim help
     vim.keymap.set("n", "<leader>vh", builtin.help_tags, {})
+    -- Search every man page by name or description (all sections; default is only section 1)
+    vim.keymap.set("n", "<leader>vm", function()
+      builtin.man_pages({ sections = { "ALL" } })
+    end)
   end,
 }

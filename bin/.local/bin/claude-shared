@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Run Claude Code under a "shared" profile: CLAUDE_CONFIG_DIR=~/.claude-<name>
+# keeps its own login/settings/plugins, but uses the default Claude's chat
+# history and per-project memory.
+#
+#   chat   -> <profile>/projects and history.jsonl symlink into ~/.claude
+#   memory -> passed as autoMemoryDirectory, because the auto-memory permission
+#             guard resolves symlinks and blocks a symlinked memory/ dir.
+#
+# Used by the arfath/piyush/shivang functions in ~/.bashrc, and as the
+# "Binary path" of T3 Code provider instances (with CLAUDE_CONFIG_DIR set there).
+# T3 appends its own `--settings {json}`, so autoMemoryDirectory is merged into
+# any --settings JSON on the command line instead of added as a second flag.
+set -euo pipefail
+
+real="$HOME/.local/bin/claude"
+cfg="${CLAUDE_CONFIG_DIR:?set CLAUDE_CONFIG_DIR to the profile dir, e.g. ~/.claude-piyush}"
+cfg="${cfg/#\~/$HOME}"
+export CLAUDE_CONFIG_DIR="$cfg"
+
+mkdir -p "$cfg"
+[ -e "$cfg/projects" ] || ln -s "$HOME/.claude/projects" "$cfg/projects"
+[ -e "$cfg/history.jsonl" ] || ln -s "$HOME/.claude/history.jsonl" "$cfg/history.jsonl"
+
+# The spawner may set our cwd without updating $PWD, so ask the kernel.
+slug=$(pwd -P | sed 's/[^a-zA-Z0-9]/-/g')
+mem="$HOME/.claude/projects/$slug/memory"
+mkdir -p "$mem"
+
+merge() { jq -c --arg m "$mem" '. + {autoMemoryDirectory: $m}' <<<"$1"; }
+
+args=() merged=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --settings)
+      if [ $# -ge 2 ] && [[ "$2" == \{* ]]; then
+        args+=(--settings "$(merge "$2")"); merged=1; shift 2; continue
+      fi ;;
+    --settings=\{*)
+      args+=("--settings=$(merge "${1#--settings=}")"); merged=1; shift; continue ;;
+  esac
+  args+=("$1"); shift
+done
+if [ "$merged" = 0 ]; then
+  args=(--settings "$(jq -nc --arg m "$mem" '{autoMemoryDirectory: $m}')" "${args[@]}")
+fi
+
+exec "$real" "${args[@]}"

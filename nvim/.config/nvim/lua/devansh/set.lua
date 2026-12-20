@@ -36,3 +36,19 @@ vim.opt.colorcolumn = "80"        -- ruler at column 80
 
 -- Give leader chords more time before keys fall back to their plain meaning
 vim.opt.timeoutlen = 2000
+
+-- Re-even split windows whenever the terminal resizes (e.g. zooming a Terminator pane),
+-- in every tab, like <C-w>= by hand. Nvim keeps the old sizes otherwise, so an octo review
+-- opened in a half-width pane stays lopsided after zooming. Windows marked winfixheight /
+-- winfixwidth (octo's file list) keep their size; floats aren't touched.
+-- nvim_win_call visits each tab without switching to it, so no TabEnter/BufEnter fires.
+vim.api.nvim_create_autocmd("VimResized", {
+  group = vim.api.nvim_create_augroup("devansh_rebalance", { clear = true }),
+  callback = function()
+    for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
+      vim.api.nvim_win_call(vim.api.nvim_tabpage_get_win(tab), function()
+        vim.cmd("wincmd =")
+      end)
+    end
+  end,
+})

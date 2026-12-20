@@ -8,6 +8,22 @@ case $- in
       *) return;;
 esac
 
+# Ghostty (snap + ghostty-nvidia launcher) leaks its own environment into shells.
+# Strip only what it added, so later deliberate settings (ROS, CUDA...) survive.
+if [ -n "$GHOSTTY_RESOURCES_DIR" ]; then
+    case "$LD_LIBRARY_PATH" in
+        *ghostty-nvidia-libs*)
+            # drop the launcher's link dir and empty entries (an empty entry = search cwd)
+            LD_LIBRARY_PATH=$(printf '%s' "$LD_LIBRARY_PATH" | tr ':' '\n' \
+                | grep -v -e ghostty-nvidia-libs -e '^$' | paste -sd: -)
+            [ -n "$LD_LIBRARY_PATH" ] || unset LD_LIBRARY_PATH ;;
+    esac
+    # snap forces LC_ALL=C.UTF-8 over the system locale
+    [ "$LC_ALL" = C.UTF-8 ] && unset LC_ALL
+    # snap's gdk-pixbuf loader cache breaks GTK apps started from the shell
+    case "$GDK_PIXBUF_MODULE_FILE" in */snap/ghostty/*) unset GDK_PIXBUF_MODULE_FILE ;; esac
+fi
+
 # don't put duplicate lines or lines starting with space in the history.
 # See bash(1) for more options
 HISTCONTROL=ignoreboth
@@ -16,8 +32,9 @@ HISTCONTROL=ignoreboth
 shopt -s histappend
 
 # for setting history length see HISTSIZE and HISTFILESIZE in bash(1)
-HISTSIZE=1000
-HISTFILESIZE=2000
+HISTSIZE=10000
+HISTFILESIZE=50000
+HISTTIMEFORMAT='%F %T '
 
 # check the window size after each command and, if necessary,
 # update the values of LINES and COLUMNS.
@@ -132,28 +149,23 @@ alias cpu-dashboard='/home/devansh/Downloads/jetson_cpu_profiler_v1.0/dashboard.
 export PATH="$HOME/.local/bin:$PATH"
 export PATH=$PATH:/usr/local/go/bin
 
-# opencode
-export PATH=/home/devansh/.opencode/bin:$PATH
-
 # 10xSim Isaac Sim Controller GUI alias - added by setup_alias.sh
 alias start-10xsim='/home/devansh/10xSim/start_sim_ui.sh'
 . "$HOME/.cargo/env"
 
 alias sally="CLAUDE_CONFIG_DIR=~/.claude-sally claude"
 
-# arfath profile: its own config dir (settings/auth/plugins), but shares the
-# default Claude's chat history and per-project memory.
-#   chat  -> ~/.claude-arfath/projects is a symlink to ~/.claude/projects
-#   memory-> passed per-launch below, because the auto-memory permission guard
-#            resolves symlinks and blocks a symlinked memory/ dir.
-arfath() {
-  local slug mem
-  slug=$(printf '%s' "$PWD" | sed 's/[^a-zA-Z0-9]/-/g')
-  mem="$HOME/.claude/projects/$slug/memory"
-  mkdir -p "$mem"
-  CLAUDE_CONFIG_DIR="$HOME/.claude-arfath" \
-    claude --settings "{\"autoMemoryDirectory\":\"$mem\"}" "$@"
+# Shared Claude profiles: each has its own config dir ~/.claude-<name>
+# (settings/auth/plugins), but shares the default Claude's chat history and
+# per-project memory. The linking/memory logic lives in ~/.local/bin/claude-shared
+# so T3 Code can use it too (Binary path = claude-shared, CLAUDE_CONFIG_DIR set).
+_claude_shared_profile() {
+  local name=$1; shift
+  CLAUDE_CONFIG_DIR="$HOME/.claude-$name" claude-shared "$@"
 }
+arfath()  { _claude_shared_profile arfath  "$@"; }
+piyush()  { _claude_shared_profile piyush  "$@"; }
+shivang() { _claude_shared_profile shivang "$@"; }
 
 # bun
 export BUN_INSTALL="$HOME/.bun"
@@ -185,42 +197,7 @@ obsidian() {
 }
 
 
-# >>> tmux-resurrect: save after every command, record last command >>>
-_tmux_rs_prompt() {
-	[ -n "$TMUX" ] || return 0
-	[ "$TMUX_RS_AUTOSAVE" = "0" ] && return 0
-
-	local rs_dir="$HOME/.local/share/tmux/resurrect"
-	local key cmd tmp
-
-	key=$(tmux display -p '#{session_name}:#{window_index}.#{pane_index}' 2>/dev/null)
-	[ -n "$key" ] || return 0
-
-	# Last command, minus the leading history number.
-	cmd=$(history 1 | sed 's/^[[:space:]]*[0-9]\+[[:space:]]*//')
-
-	# The sidecar is plaintext on disk -- don't record anything credential-shaped.
-	case "$cmd" in
-		*TOKEN=*|*KEY=*|*SECRET=*|*PASSWORD=*|*PASSWD=*|*Authorization*|*authorization*) cmd="" ;;
-	esac
-
-	if [ -n "$cmd" ]; then
-		mkdir -p "$rs_dir"
-		tmp=$(mktemp "$rs_dir/.lc.XXXXXX" 2>/dev/null)
-		if [ -n "$tmp" ]; then
-			[ -f "$rs_dir/last-commands" ] &&
-				grep -vF "$key	" "$rs_dir/last-commands" > "$tmp" 2>/dev/null
-			printf '%s\t%s\n' "$key" "$cmd" >> "$tmp"
-			mv -f "$tmp" "$rs_dir/last-commands"
-			chmod 600 "$rs_dir/last-commands"
-		fi
-	fi
-
-	# Detached, so the prompt never waits on the save.
-	setsid "$HOME/.local/bin/tmux-rs-save.sh" >/dev/null 2>&1 &
-}
-PROMPT_COMMAND=_tmux_rs_prompt
-# <<< tmux-resurrect <<<
+PROMPT_COMMAND='history -a'
 
 # >>> grok installer >>>
 export PATH="$HOME/.grok/bin:$PATH"

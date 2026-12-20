@@ -53,6 +53,15 @@ return {
         ["<C-n>"] = cmp.mapping.select_next_item(cmp_select), -- next suggestion
         ["<C-y>"] = cmp.mapping.confirm({ select = true }),   -- accept
         ["<C-Space>"] = cmp.mapping.complete(),               -- trigger completion
+        -- Tab / Shift-Tab walk the menu when it's open, otherwise insert a normal tab
+        ["<Tab>"] = cmp.mapping(function(fallback)
+          if cmp.visible() then cmp.select_next_item(cmp_select) else fallback() end
+        end, { "i", "s" }),
+        ["<S-Tab>"] = cmp.mapping(function(fallback)
+          if cmp.visible() then cmp.select_prev_item(cmp_select) else fallback() end
+        end, { "i", "s" }),
+        -- Enter accepts only an item you've selected; with nothing selected it's a plain newline
+        ["<CR>"] = cmp.mapping.confirm({ select = false }),
       }),
       sources = cmp.config.sources({
         { name = "nvim_lsp" },

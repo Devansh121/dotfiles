@@ -1,25 +1,18 @@
-# ghostty — Monokai Pro Spectrum (Gabe Sampson setup, adapted for Linux/i3)
+# ghostty — default colours, Hack Nerd Font
 # previous Tokyo Night config: config.tokyonight.bak
 
 # font
 font-family = Hack Nerd Font Mono
 font-size = 13
 
-# theme: Monokai Pro Spectrum with a darker background
-theme = Monokai Pro Spectrum
-background = #0F0F0F
-# override Monokai pink "red" slots with a true red
-palette = 1=#ff5555
-palette = 9=#ff6e6e
+# colours: ghostty defaults (Monokai Pro Spectrum setup is in git history)
 background-opacity = 1.0
 
-# cursor: #FF7700 orange, solid block
-cursor-color = #FF7700
-cursor-text = #0F0F0F
+# cursor: theme-default colour, solid block
 cursor-style = block
 cursor-style-blink = false
 
-# cursor effects (sahaj-b/ghostty-cursor-shaders)
+# cursor effects (sahaj-b/ghostty-cursor-shaders): smear trail + ripple
 custom-shader = shaders/cursor_warp.glsl
 custom-shader = shaders/ripple_cursor.glsl
 custom-shader-animation = true
@@ -30,10 +23,31 @@ window-padding-y = 12
 window-padding-color = extend
 window-decoration = true
 window-save-state = always
+# match window/titlebar/tab bar to the terminal background, so new splits
+# and tabs don't flash white under the light desktop theme
+window-theme = ghostty
+# no "188 x 22" size badge on every split/resize
+resize-overlay = never
 
 # behaviour
 mouse-hide-while-typing = true
 copy-on-select = clipboard
+# no "Copied to clipboard" toast on every selection
+app-notifications = no-clipboard-copy
 confirm-close-surface = false
 shell-integration = detect
 shell-integration-features = no-cursor,ssh-env,ssh-terminfo
+
+# (the launcher/snap environment that leaks into shells is cleaned up in
+# ~/.bashrc; ghostty's `env =` can add variables but not unset inherited ones)
+
+# keys
+# herdr owns ctrl+shift+left/right (workspace switch); tabs keep ctrl+pgup/pgdn
+keybind = ctrl+shift+arrow_left=unbind
+keybind = ctrl+shift+arrow_right=unbind
+# GNOME grabs ctrl+alt+arrows, so move between splits with alt+arrows
+# (performable: the key passes through to the program when there is no split that way)
+keybind = performable:alt+arrow_left=goto_split:left
+keybind = performable:alt+arrow_right=goto_split:right
+keybind = performable:alt+arrow_up=goto_split:up
+keybind = performable:alt+arrow_down=goto_split:down

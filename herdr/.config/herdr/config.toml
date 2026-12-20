@@ -6,8 +6,24 @@ next_workspace = "ctrl+shift+right"
 previous_workspace = "ctrl+shift+left"
 
 [theme]
+# Monokai Pro Spectrum overrides on top of dracula, to match ghostty/terminator
 name = "dracula"
 auto_switch = false
+
+[theme.custom]
+panel_bg = "#0f0f0f"
+sidebar_bg = "#161616"
+active_row_bg = "#222222"
+selection_bg = "#525053"
+surface_dim = "#69676c"
+text = "#f7f1ff"
+accent = "#ff7700"
+red = "#ff5555"
+green = "#7bd88f"
+yellow = "#fce566"
+blue = "#5ad4e6"
+mauve = "#948ae3"
+peach = "#fd9353"
 
 [ui]
 status_indicators = "dots"
