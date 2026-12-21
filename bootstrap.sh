@@ -3,17 +3,19 @@
 #   ./bootstrap.sh            -> everything
 #   ./bootstrap.sh --no-rice  -> skip the i3 rice (i3, polybar, rofi, picom, dunst)
 #   ./bootstrap.sh --no-hex   -> skip Hex speech-to-text install/configuration
+#   ./bootstrap.sh --no-memguard -> skip zswap, dirty sysctls, earlyoom, MemoryHigh/Low, psi-notify
 #   ./bootstrap.sh --dry-run  -> print what would be installed, change nothing
 # Idempotent: anything already on PATH is skipped.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
-rice=1 hex=1 dry=0
+rice=1 hex=1 memguard=1 dry=0
 for a in "$@"; do
   case $a in
-    --no-rice) rice=0 ;;
-    --no-hex)  hex=0 ;;
-    --dry-run) dry=1 ;;
+    --no-rice)     rice=0 ;;
+    --no-hex)      hex=0 ;;
+    --no-memguard) memguard=0 ;;
+    --dry-run)     dry=1 ;;
     *) echo "unknown option: $a" >&2; exit 1 ;;
   esac
 done
@@ -26,7 +28,7 @@ run() { if [ $dry -eq 1 ]; then echo "would: $*"; else echo "+ $*"; "$@"; fi; }
 gh_asset() { curl -fsSL "https://api.github.com/repos/$1/releases/latest" | grep -o '"browser_download_url": *"[^"]*"' | cut -d'"' -f4 | grep -E "$2" | head -1; }
 
 # apt packages, only the missing ones
-pkgs=(git curl unzip jq tmux terminator fzf ripgrep fd-find bat htop btop xdotool xclip)
+pkgs=(git curl unzip jq tmux terminator fzf ripgrep fd-find bat htop btop xdotool xclip maim slop ffmpeg tesseract-ocr tesseract-ocr-eng zbar-tools)
 [ $rice -eq 1 ] && pkgs+=(i3 polybar rofi picom dunst)
 missing=()
 for p in "${pkgs[@]}"; do dpkg -s "$p" >/dev/null 2>&1 || missing+=("$p"); done
@@ -73,11 +75,17 @@ if [ $hex -eq 1 ]; then
   if [ $dry -eq 1 ]; then ./hex-setup.sh --dry-run; else ./hex-setup.sh; fi
 fi
 
-# herdr <-> Claude Code hook, for every Claude profile (~/.claude, ~/.claude-* with a settings.json)
+# Desktop responsiveness & anti-freeze (zswap, dirty sysctls, earlyoom, MemoryHigh/Low, psi-notify)
+if [ $memguard -eq 1 ]; then
+  if [ $dry -eq 1 ]; then ./memguard-setup.sh --dry-run; else ./memguard-setup.sh; fi
+fi
+
+# herdr + read-only Bash & gh-auto-switch Claude Code hooks, for every Claude profile (~/.claude, ~/.claude-*)
 if have claude || [ -x "$bin/claude" ]; then
   for d in "$HOME"/.claude "$HOME"/.claude-*; do
     [ -f "$d/settings.json" ] && run env CLAUDE_CONFIG_DIR="$d" "$(command -v herdr || echo "$bin/herdr")" integration install claude
   done
+  if [ $dry -eq 1 ]; then ./claude-hooks-setup.sh --dry-run; else ./claude-hooks-setup.sh; fi
 fi
 
 echo "done. open tmux and press prefix + I to install tmux plugins."

@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Toggle hardware-accelerated (NVIDIA NVENC) X11 region screen recording.
+# First press: drag region with slop -> records 60fps MP4 to ~/Videos.
+# Second press: stops cleanly, finalizes MP4, and copies file:// URI to clipboard.
+#   screenrecord-toggle          -> silent MP4 (fastest for bug repros)
+#   screenrecord-toggle --audio  -> includes desktop audio via PulseAudio monitor
+set -euo pipefail
+
+runtime_dir="${XDG_RUNTIME_DIR:-/tmp}"
+pid_file="$runtime_dir/screenrecord.pid"
+out_file_ref="$runtime_dir/screenrecord.file"
+log_file="$runtime_dir/screenrecord.log"
+
+notify() {
+  command -v notify-send >/dev/null 2>&1 && notify-send "$@" || true
+}
+
+# Stop active recording if running
+if [ -f "$pid_file" ]; then
+  pid=$(cat "$pid_file" 2>/dev/null || true)
+  outfile=$(cat "$out_file_ref" 2>/dev/null || true)
+  rm -f "$pid_file" "$out_file_ref"
+
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    kill -INT "$pid" 2>/dev/null || true
+    for _ in $(seq 1 50); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    kill -0 "$pid" 2>/dev/null && kill -TERM "$pid" 2>/dev/null || true
+  fi
+
+  if [ -n "$outfile" ] && [ -s "$outfile" ]; then
+    size=$(du -h "$outfile" | awk '{print $1}')
+    if command -v xclip >/dev/null 2>&1; then
+      printf 'file://%s\n' "$outfile" | xclip -selection clipboard -t text/uri-list
+    fi
+    notify "Screen Recording Saved ($size)" "$(basename "$outfile") — copied to clipboard (Ctrl+V to attach)"
+  else
+    notify -u critical "Screen Recording" "Recording failed — check $log_file"
+  fi
+  exit 0
+fi
+
+# Start a new recording
+for dep in slop ffmpeg; do
+  command -v "$dep" >/dev/null 2>&1 || {
+    notify -u critical "Screen Recording" "Missing dependency: $dep"
+    exit 1
+  }
+done
+
+with_audio=0
+[ "${1:-}" = "--audio" ] && with_audio=1
+
+# Drag region; exit silently if cancelled
+geom=$(slop -f "%x %y %w %h" 2>/dev/null) || exit 0
+read -r x y w h <<< "$geom"
+
+# yuv420p H.264 requires even dimensions
+w=$(( w - (w % 2) ))
+h=$(( h - (h % 2) ))
+if [ "$w" -lt 2 ] || [ "$h" -lt 2 ]; then
+  notify -u low "Screen Recording" "Selection too small"
+  exit 0
+fi
+
+out_dir="$HOME/Videos"
+mkdir -p "$out_dir"
+outfile="$out_dir/rec-$(date +%Y-%m-%d_%H-%M-%S).mp4"
+
+disp="${DISPLAY:-:1}"
+audio_args=()
+if [ "$with_audio" -eq 1 ] && command -v pactl >/dev/null 2>&1; then
+  sink=$(pactl get-default-sink 2>/dev/null || true)
+  if [ -n "$sink" ]; then
+    audio_args=(-f pulse -i "${sink}.monitor" -c:a aac -b:a 128k)
+  fi
+fi
+
+# Prefer RTX NVENC hardware encoder; fall back to libx264 ultrafast if unavailable
+if ffmpeg -hide_banner -encoders 2>/dev/null | grep -q 'h264_nvenc'; then
+  vcodec_args=(-c:v h264_nvenc -preset p4 -cq 23)
+else
+  vcodec_args=(-c:v libx264 -preset ultrafast -crf 23)
+fi
+
+nohup ffmpeg -hide_banner -loglevel error -y \
+  -f x11grab -framerate 60 -video_size "${w}x${h}" -i "${disp}+${x},${y}" \
+  "${audio_args[@]}" \
+  "${vcodec_args[@]}" -pix_fmt yuv420p -movflags +faststart \
+  "$outfile" >"$log_file" 2>&1 </dev/null &
+
+rec_pid=$!
+echo "$rec_pid" > "$pid_file"
+echo "$outfile" > "$out_file_ref"
+
+sleep 0.3
+if ! kill -0 "$rec_pid" 2>/dev/null; then
+  rm -f "$pid_file" "$out_file_ref"
+  notify -u critical "Screen Recording Failed" "$(tail -n 2 "$log_file")"
+  exit 1
+fi
+
+notify "Recording Started (${w}x${h} @ 60fps)" "Press shortcut again to stop & copy MP4"

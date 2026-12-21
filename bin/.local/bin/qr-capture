@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Drag-select a QR code on screen -> decode with zbarimg -> X11 clipboard + toast.
+set -euo pipefail
+
+for dep in maim zbarimg xclip; do
+  command -v "$dep" >/dev/null 2>&1 || {
+    command -v notify-send >/dev/null 2>&1 && notify-send -u critical "QR Capture" "Missing dependency: $dep"
+    exit 1
+  }
+done
+
+tmp=$(mktemp --suffix=.png)
+trap 'rm -f "$tmp"' EXIT
+
+# Exit silently if user cancels selection
+if ! maim -s -u "$tmp" 2>/dev/null; then
+  exit 0
+fi
+
+# Restrict to QR codes only to prevent false positives on random UI lines
+res=$(zbarimg -q --raw -Sdisable -Sqrcode.enable "$tmp" 2>/dev/null | sed -e '/^$/d' || true)
+
+if [ -z "$res" ]; then
+  command -v notify-send >/dev/null 2>&1 && notify-send -u low "QR Capture" "No QR code found in selection"
+  exit 0
+fi
+
+printf '%s' "$res" | xclip -selection clipboard
+preview=$(printf '%s' "$res" | tr '\n' ' ' | cut -c1-100)
+command -v notify-send >/dev/null 2>&1 && notify-send "QR Decoded & Copied" "$preview"

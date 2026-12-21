@@ -7,7 +7,7 @@ Stow-style layout: each top-level folder is a package whose contents mirror `$HO
 | nvim     | Neovim (lazy.nvim, telescope, harpoon, native LSP + mason, 99, claudecode) |
 | tmux     | prefix `C-Space`, tmux-resurrect with event-driven autosave |
 | bash     | `.bashrc` (nvm, bun, cargo, zig, claude profile helpers, tmux autosave hook) |
-| bin      | `dev-gh` (gh with personal account), `tmux-rs-*` resurrect helpers |
+| bin      | `dev-gh` (gh with personal account), `tmux-rs-*` resurrect helpers, `ocr-capture`, `qr-capture`, `screenrecord-toggle` (NVENC) |
 | i3       | i3 config, caps as ctrl, ghostty + rofi bindings         |
 | polybar / rofi / picom / dunst | i3 rice, Tokyo Night              |
 | ghostty  | Monokai Pro Spectrum (true red in slots 1/9), Hack Nerd Font Mono, orange block cursor, cursor shaders (see below) |
@@ -17,6 +17,9 @@ Stow-style layout: each top-level folder is a package whose contents mirror `$HO
 | terminator | same theme, font and cursor as ghostty, CursorFX cursor-trail plugin (see below), resize_left/right unbound so herdr gets `C-S-Left/Right` |
 | htop / mtop | detailed CPU time, freq/temp, disk/net/PSI meters, extra columns (threads, swap, IO, OOM), tree view |
 | btop     | Tokyo Night theme (bundled, not shipped by btop 1.2.3), 1s refresh, process tree, per-disk IO graphs, user/system CPU graphs |
+| gradle   | `~/.gradle/gradle.properties` capping Gradle (3g) and Kotlin (2g) daemons with 20m idle timeout |
+| psi-notify | `~/.config/psi-notify` thresholds for memory/CPU/IO stall desktop warnings |
+| claude   | Claude Code PreToolUse hooks (`allow-readonly-bash.py`, `gh-auto-switch.sh`) + `gh-accounts` map |
 
 ## Install
 
@@ -25,11 +28,14 @@ Fresh machine (Ubuntu 22.04+): installs the tools, then links the configs.
 ```sh
 git clone https://github.com/Devansh121/dotfiles ~/dotfiles
 cd ~/dotfiles
-./bootstrap.sh            # tools + configs + Hex STT + herdr Claude hook
-./bootstrap.sh --no-rice  # skip i3 / polybar / rofi / picom / dunst
-./bootstrap.sh --no-hex   # skip Hex speech-to-text install/setup
-./bootstrap.sh --dry-run  # show what it would do
-./hex-setup.sh            # install/update Hex settings, model, labs, and vocabulary only
+./bootstrap.sh               # tools + configs + Hex STT + memguard + Claude hooks
+./bootstrap.sh --no-rice     # skip i3 / polybar / rofi / picom / dunst
+./bootstrap.sh --no-hex      # skip Hex speech-to-text install/setup
+./bootstrap.sh --no-memguard # skip zswap, dirty sysctls, earlyoom, MemoryHigh/Low, psi-notify
+./bootstrap.sh --dry-run     # show what it would do
+./hex-setup.sh               # install/update Hex settings, model, labs, and vocabulary only
+./memguard-setup.sh          # apply zswap, dirty caps, earlyoom, MemoryHigh/Low, psi-notify (--status to inspect)
+./claude-hooks-setup.sh      # merge PreToolUse Bash hooks into all ~/.claude*/settings.json profiles
 ```
 
 Configs only (tools already installed):
