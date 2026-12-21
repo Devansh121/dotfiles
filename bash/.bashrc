@@ -270,3 +270,38 @@ command -v zoxide >/dev/null 2>&1 && eval "$(zoxide init bash)"
 
 # starship: Tokyo Night prompt (~/.config/starship.toml) — must load last
 [ "${TERM:-}" != "dumb" ] && command -v starship >/dev/null 2>&1 && eval "$(starship init bash)"
+
+# cmd CPU times: user/sys CPU of the last command (like `time`), shown by starship's
+# env_var.CMD_CPU module next to cmd_duration. Reads this shell's own + reaped-children
+# CPU ticks from /proc/$$/stat (fields 14-17) at command start (PS0) and before the prompt.
+# Must come after `starship init` so it can chain starship_precmd_user_func and PS0.
+if [[ -n "${STARSHIP_SHELL-}" && -r /proc/$$/stat ]]; then
+    _cmdcpu_hz=$(getconf CLK_TCK 2>/dev/null || echo 100)
+    # Prints "_CMDCPU_U=<user ticks>,_CMDCPU_S=<sys ticks>,_CMDCPU_T=<µs>" for PS0's arithmetic.
+    _cmdcpu_snap() {
+        local s; read -r s < /proc/$$/stat; s=${s##*) }
+        local -a f=($s)   # f[0] is field 3 (state), so field N is f[N-3]
+        printf '_CMDCPU_U=%d,_CMDCPU_S=%d,_CMDCPU_T=%s' \
+            $((f[11] + f[13])) $((f[12] + f[14])) "${EPOCHREALTIME/./}"
+    }
+    _cmdcpu_fmt() { printf '%d.%02ds' $(( $1 * 100 / _cmdcpu_hz / 100 )) $(( $1 * 100 / _cmdcpu_hz % 100 )); }
+    _cmdcpu_precmd() {
+        "${_cmdcpu_prev_user_func:-:}"
+        if [[ -z "${_CMDCPU_T-}" ]]; then unset CMD_CPU; return; fi
+        local s; read -r s < /proc/$$/stat; s=${s##*) }
+        local -a f=($s)
+        local u=$(( f[11] + f[13] - _CMDCPU_U )) sy=$(( f[12] + f[14] - _CMDCPU_S ))
+        local wall_us=$(( ${EPOCHREALTIME/./} - _CMDCPU_T ))
+        # Same 2s threshold as starship's cmd_duration.min_time.
+        if (( wall_us < 2000000 )); then unset CMD_CPU; unset _CMDCPU_T; return; fi
+        local cpu=0
+        (( wall_us > 0 )) && cpu=$(( (u + sy) * 1000000 * 100 / _cmdcpu_hz / wall_us ))
+        export CMD_CPU="usr $(_cmdcpu_fmt $u) sys $(_cmdcpu_fmt $sy) cpu ${cpu}%"
+        unset _CMDCPU_T
+    }
+    [[ "${starship_precmd_user_func-}" != _cmdcpu_precmd ]] && _cmdcpu_prev_user_func=${starship_precmd_user_func-}
+    starship_precmd_user_func=_cmdcpu_precmd
+    # bash skips the offset arithmetic on an unset var, so expand an always-empty one.
+    _CMDCPU_Z=
+    PS0="${PS0-}"'${_CMDCPU_Z:$(($(_cmdcpu_snap),0)):0}'
+fi

@@ -2,7 +2,7 @@
 
 add_newline = true
 format = """
-$directory$git_branch$git_status$cmd_duration
+$directory$git_branch$git_status$cmd_duration${env_var.CMD_CPU}
 $character"""
 
 [character]
@@ -27,5 +27,11 @@ format = '([\[$all_status$ahead_behind\]]($style) )'
 
 [cmd_duration]
 min_time = 2000
+show_milliseconds = true
 style = "#565f89"
 format = "[$duration]($style) "
+
+# user/sys CPU of the last command, set by _cmdcpu_precmd in ~/.bashrc
+[env_var.CMD_CPU]
+style = "#565f89"
+format = "[\\($env_value\\)]($style) "
