@@ -1,0 +1,4 @@
+build:
+  event-handlers: ["desktop_notification-"]
+test:
+  event-handlers: ["desktop_notification-"]

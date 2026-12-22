@@ -19,6 +19,7 @@ Stow-style layout: each top-level folder is a package whose contents mirror `$HO
 | btop     | Tokyo Night theme (bundled, not shipped by btop 1.2.3), 1s refresh, process tree, per-disk IO graphs, user/system CPU graphs |
 | gradle   | `~/.gradle/gradle.properties` capping Gradle (3g) and Kotlin (2g) daemons with 20m idle timeout |
 | psi-notify | `~/.config/psi-notify` thresholds for memory/CPU/IO stall desktop warnings |
+| colcon   | `~/.colcon/defaults.yaml` turning off colcon-notification desktop popups for `build`/`test` |
 | claude   | Claude Code PreToolUse hooks (`allow-readonly-bash.py`, `gh-auto-switch.sh`) + `gh-accounts` map |
 
 ## Install
